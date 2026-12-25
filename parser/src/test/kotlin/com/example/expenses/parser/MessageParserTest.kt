@@ -14,7 +14,7 @@ class MessageParserTest {
         val result = parser.parse("ICICI Bank Acct XX123 debited for Rs 100.00 on 05-Dec-26; sample atm hpy credited. UPI:123456XXXXXX", "VM-ICICIB-S") as ParseResult.Transaction
         assertEquals(10000L, result.amountPaise)
         assertEquals(Direction.DEBIT, result.direction)
-        assertEquals("511", result.accountLastDigits)
+        assertEquals("123", result.accountLastDigits)
         assertEquals(java.time.LocalDate.of(2026, 12, 5), result.date)
         assertTrue(parser.parse("ICICI Bank SAVINGS Account XX123 will be debited for Rs 149.00 on 22-Dec-26 towards Autopay for Example, UPI Mandate", "ICICIB") is ParseResult.Review)
     }
