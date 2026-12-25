@@ -1,0 +1,12 @@
+<resources>
+    <color name="finance_icon_background">#F9FAF7</color>
+    <string name="app_name">Expense Tracker</string>
+    <style name="Theme.Finance" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#3F6747</item>
+        <item name="android:navigationBarColor">#F9FAF7</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:statusBarColor">#F9FAF7</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

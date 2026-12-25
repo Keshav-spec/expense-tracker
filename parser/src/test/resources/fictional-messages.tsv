@@ -1,0 +1,10 @@
+split	sender	body	amount	direction	type	merchant	reference	account	date	balance
+train	ICICIB	ICICI Bank Acct XX123 debited for Rs 100.00 on 05-Dec-26; sample atm hpy credited. UPI:123XXXX	10000	DEBIT	BANK			123	2026-12-05	
+train	TESTBK	INR 125.50 debited to MEADOW CAFE via UPI Ref 123456789012	12550	DEBIT	UPI	MEADOW CAFE	123456789012			
+train	TESTBK	INR 200 credited as refund	20000	CREDIT	REFUND					
+train	TESTBK	Your OTP is 123456. Do not share.								
+heldout	TESTBK	INR 42.50 debited to MEADOW CAFE via UPI Ref 123456789012. Avl Bal INR 900.00	4250	DEBIT	UPI	MEADOW CAFE	123456789012			90000
+heldout	TESTBK	INR 80 withdrawn at RIVER ATM	8000	DEBIT	ATM	RIVER ATM				
+heldout	TESTBK	INR 300 received from AVERY SHOP	30000	CREDIT	BANK	AVERY SHOP				
+heldout	ICICIB	ICICI Bank SAVINGS Account XX123 will be debited for Rs 149.00 on 22-Dec-26 towards Autopay for Example, UPI Mandate								
+heldout	TESTBK	Get INR 500 cashback on your next purchase!								
