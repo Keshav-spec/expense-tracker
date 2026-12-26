@@ -18,7 +18,10 @@ import com.example.expenses.sms.ImportWorker
 import androidx.navigation.NavHostController
 
 @Composable
-fun SettingsScreen(salaryDay: Int, nav: NavHostController, setDay: (Int) -> Unit, back: () -> Unit, deleteAll: () -> Unit) {
+fun SettingsScreen(
+    salaryDay: Int, nav: NavHostController, setDay: (Int) -> Unit, back: () -> Unit, deleteAll: () -> Unit,
+    exportBackup: () -> Unit, restoreBackup: () -> Unit
+) {
     val context = LocalContext.current
     var days by remember { mutableIntStateOf(30) }
     var day by remember(salaryDay) { mutableIntStateOf(salaryDay) }
@@ -76,7 +79,11 @@ fun SettingsScreen(salaryDay: Int, nav: NavHostController, setDay: (Int) -> Unit
         Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Privacy", style = MaterialTheme.typography.titleLarge)
-        Text("All data stays on this device. Android cloud backup is disabled.")
+        Text("The app locks when it leaves the screen. Screenshots and recent-app previews are blocked. Android cloud backup is disabled.")
+        Text("Create a password-encrypted backup to move your data to another device. Keep the password safe; it cannot be recovered.",
+            style = MaterialTheme.typography.bodySmall)
+        OutlinedButton(onClick = exportBackup, modifier = Modifier.fillMaxWidth()) { Text("Export encrypted backup") }
+        OutlinedButton(onClick = restoreBackup, modifier = Modifier.fillMaxWidth()) { Text("Restore encrypted backup") }
         OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) { Text("Delete all app data") }
         }
         }

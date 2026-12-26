@@ -5,6 +5,20 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 abstract class ExpenseDao {
+    @Query("SELECT * FROM raw_message ORDER BY id") abstract suspend fun allRawMessages(): List<RawMessage>
+    @Query("SELECT * FROM account ORDER BY id") abstract suspend fun allAccounts(): List<Account>
+    @Query("SELECT * FROM category ORDER BY id") abstract suspend fun allCategories(): List<Category>
+    @Query("SELECT * FROM merchant_rule ORDER BY id") abstract suspend fun allMerchantRules(): List<MerchantRule>
+    @Query("SELECT * FROM `transaction` ORDER BY id") abstract suspend fun allTransactions(): List<ExpenseTransaction>
+    @Query("SELECT * FROM budget ORDER BY id") abstract suspend fun allBudgets(): List<Budget>
+    @Query("SELECT * FROM transaction_split ORDER BY id") abstract suspend fun allSplits(): List<TransactionSplit>
+    @Insert abstract suspend fun restoreRawMessages(values: List<RawMessage>)
+    @Insert abstract suspend fun restoreAccounts(values: List<Account>)
+    @Insert abstract suspend fun restoreCategories(values: List<Category>)
+    @Insert abstract suspend fun restoreMerchantRules(values: List<MerchantRule>)
+    @Insert abstract suspend fun restoreTransactions(values: List<ExpenseTransaction>)
+    @Insert abstract suspend fun restoreBudgets(values: List<Budget>)
+    @Insert abstract suspend fun restoreSplits(values: List<TransactionSplit>)
     @Query("SELECT * FROM `transaction` ORDER BY date DESC, id DESC")
     abstract fun transactions(): Flow<List<ExpenseTransaction>>
     @Query("""SELECT `transaction`.id AS transactionId, raw_message.sender AS sender, raw_message.body AS body
@@ -55,7 +69,8 @@ abstract class ExpenseDao {
     @Query("DELETE FROM budget") abstract suspend fun clearBudgets()
     @Query("DELETE FROM category") abstract suspend fun clearCategories()
     @Query("DELETE FROM account") abstract suspend fun clearAccounts()
+    @Query("DELETE FROM transaction_split") abstract suspend fun clearSplits()
     @Transaction open suspend fun clearAll() {
-        clearTransactions(); clearRaw(); clearRules(); clearBudgets(); clearCategories(); clearAccounts()
+        clearSplits(); clearTransactions(); clearRaw(); clearRules(); clearBudgets(); clearCategories(); clearAccounts()
     }
 }

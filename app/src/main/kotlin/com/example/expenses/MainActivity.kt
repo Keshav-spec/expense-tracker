@@ -3,9 +3,18 @@
 package com.example.expenses
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import android.os.Build
+import android.app.KeyguardManager
+import android.view.WindowManager
+import android.provider.Settings as AndroidSettings
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.activity.viewModels
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -18,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -34,6 +44,7 @@ import com.example.expenses.parser.Direction
 import com.example.expenses.sms.ImportWorker
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.time.*
@@ -41,17 +52,125 @@ import java.util.Locale
 import javax.inject.Inject
 
 @AndroidEntryPoint
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
+    private val lock: LockViewModel by viewModels()
+    private var authenticating = false
+    private val allowedAuthenticators = BiometricManager.Authenticators.BIOMETRIC_WEAK or
+        BiometricManager.Authenticators.DEVICE_CREDENTIAL
+    private val exportPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        lock.pendingExportUri = uri
+    }
+    private val restorePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        lock.pendingRestoreUri = uri
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { FinanceTheme { ExpenseNavigation() } }
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        setContent { FinanceTheme {
+            if (lock.unlocked) ExpenseNavigation(
+                onExportBackup = { exportPicker.launch("expense-tracker-backup.exp1") },
+                onRestoreBackup = { restorePicker.launch(arrayOf("application/octet-stream", "application/*", "*/*")) },
+                pendingExportUri = lock.pendingExportUri,
+                pendingRestoreUri = lock.pendingRestoreUri,
+                consumeExportUri = { lock.pendingExportUri = null },
+                consumeRestoreUri = { lock.pendingRestoreUri = null }
+            ) else LockScreen(
+                message = lock.message,
+                canAuthenticate = canAuthenticate(),
+                onUnlock = ::unlock,
+                onOpenSecuritySettings = { startActivity(Intent(AndroidSettings.ACTION_SECURITY_SETTINGS)) }
+            )
+        } }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun unlock() {
+        if (!canAuthenticate()) {
+            lock.message = "Set up a screen lock or fingerprint in Android Settings before opening your expenses."
+            return
+        }
+        authenticating = true
+        lock.message = null
+        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    authenticating = false
+                    lock.unlocked = true
+                    lock.message = null
+                }
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    authenticating = false
+                    if (errorCode != BiometricPrompt.ERROR_USER_CANCELED && errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON) {
+                        lock.message = errString.toString()
+                    }
+                }
+            })
+        val promptInfo = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Unlock your expenses")
+            .setSubtitle("Use biometrics or your device screen lock")
+            .apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setAllowedAuthenticators(allowedAuthenticators)
+                else setDeviceCredentialAllowed(true)
+            }.build()
+        prompt.authenticate(promptInfo)
+    }
+
+    private fun canAuthenticate(): Boolean {
+        val manager = BiometricManager.from(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return manager.canAuthenticate(allowedAuthenticators) == BiometricManager.BIOMETRIC_SUCCESS
+        }
+        val biometricReady = manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) == BiometricManager.BIOMETRIC_SUCCESS
+        val deviceSecure = (getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isDeviceSecure
+        return biometricReady || deviceSecure
+    }
+
+    override fun onStop() {
+        if (!isChangingConfigurations && !authenticating) lock.unlocked = false
+        super.onStop()
     }
 }
 
 @HiltViewModel
-class ExpenseViewModel @Inject constructor(val repo: ExpenseRepository, val settings: Settings) : ViewModel() {
+class LockViewModel @Inject constructor() : ViewModel() {
+    var unlocked by mutableStateOf(false)
+    var message by mutableStateOf<String?>(null)
+    var pendingExportUri by mutableStateOf<Uri?>(null)
+    var pendingRestoreUri by mutableStateOf<Uri?>(null)
+}
+
+@Composable
+private fun LockScreen(message: String?, canAuthenticate: Boolean, onUnlock: () -> Unit, onOpenSecuritySettings: () -> Unit) {
+    Box(Modifier.fillMaxSize().padding(28.dp), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("Expense tracker", style = MaterialTheme.typography.headlineMedium)
+            Text(message ?: "Unlock to view your transactions and spending analysis.", style = MaterialTheme.typography.bodyLarge)
+            if (canAuthenticate) Button(onClick = onUnlock) { Text("Unlock") }
+            else Button(onClick = onOpenSecuritySettings) { Text("Open screen lock settings") }
+        }
+    }
+}
+
+@HiltViewModel
+class ExpenseViewModel @Inject constructor(val repo: ExpenseRepository, val settings: Settings, private val backup: EncryptedBackup) : ViewModel() {
+    var backupBusy by mutableStateOf(false)
+    var backupError by mutableStateOf<String?>(null)
+    var backupComplete by mutableStateOf<String?>(null)
     init { viewModelScope.launch { repo.seedCategories(); repo.repairUnknownPayees() } }
     fun launchAction(action: suspend () -> Unit) = viewModelScope.launch { action() }
+    fun exportBackup(uri: Uri, password: CharArray) = viewModelScope.launch {
+        backupBusy = true; backupError = null; backupComplete = null
+        try { backup.exportTo(uri, password); backupComplete = "Encrypted backup saved." }
+        catch (_: Exception) { password.fill('\u0000'); backupError = "Could not save the backup. Check the selected location and try again." }
+        finally { backupBusy = false }
+    }
+    fun restoreBackup(uri: Uri, password: CharArray) = viewModelScope.launch {
+        backupBusy = true; backupError = null; backupComplete = null
+        try { backup.restoreFrom(uri, password); backupComplete = "Backup restored." }
+        catch (_: Exception) { password.fill('\u0000'); backupError = "Could not restore this backup. Check the password and file; existing data was kept." }
+        finally { backupBusy = false }
+    }
 }
 
 fun money(paise: Long): String = "₹" + BigDecimal.valueOf(paise, 2).setScale(2).toPlainString()
@@ -60,7 +179,15 @@ fun paise(text: String): Long? = runCatching {
 }.getOrNull()
 
 @Composable
-fun ExpenseNavigation(vm: ExpenseViewModel = viewModel()) {
+fun ExpenseNavigation(
+    onExportBackup: () -> Unit,
+    onRestoreBackup: () -> Unit,
+    pendingExportUri: Uri?,
+    pendingRestoreUri: Uri?,
+    consumeExportUri: () -> Unit,
+    consumeRestoreUri: () -> Unit,
+    vm: ExpenseViewModel = viewModel()
+) {
     val nav = rememberNavController()
     val transactions by vm.repo.transactions.collectAsStateWithLifecycle(initialValue = emptyList())
     val categories by vm.repo.categories.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -274,7 +401,8 @@ fun ExpenseNavigation(vm: ExpenseViewModel = viewModel()) {
         }
         composable("settings") {
             SettingsScreen(salaryDay, nav, { vm.launchAction { vm.settings.setSalaryDay(it) } },
-                { nav.popBackStack() }, { vm.launchAction { vm.repo.clearAll(); vm.settings.clear(); vm.repo.seedCategories() } })
+                { nav.popBackStack() }, { vm.launchAction { vm.repo.clearAll(); vm.settings.clear(); vm.repo.seedCategories() } },
+                onExportBackup, onRestoreBackup)
         }
         composable("detail/{id}") { entry ->
             val id = entry.arguments?.getString("id")?.toLongOrNull()
@@ -318,6 +446,45 @@ fun ExpenseNavigation(vm: ExpenseViewModel = viewModel()) {
             }
         }
     }
+    if (pendingExportUri != null) BackupPasswordDialog(
+        title = "Create encrypted backup",
+        message = "Choose a password of at least ${EncryptedBackup.MIN_PASSWORD_LENGTH} characters. You will need it to restore this file.",
+        busy = vm.backupBusy, error = vm.backupError, complete = vm.backupComplete,
+        onDismiss = { if (!vm.backupBusy) { consumeExportUri(); vm.backupError = null; vm.backupComplete = null } },
+        onSubmit = { password -> vm.exportBackup(pendingExportUri, password) },
+        submitLabel = "Encrypt and save")
+    if (pendingRestoreUri != null) BackupPasswordDialog(
+        title = "Restore encrypted backup",
+        message = "Restoring replaces the current transactions, messages, categories, rules, budgets and splits. Enter the backup password.",
+        busy = vm.backupBusy, error = vm.backupError, complete = vm.backupComplete,
+        onDismiss = { if (!vm.backupBusy) { consumeRestoreUri(); vm.backupError = null; vm.backupComplete = null } },
+        onSubmit = { password -> vm.restoreBackup(pendingRestoreUri, password) },
+        submitLabel = "Restore and replace")
+    if (vm.backupComplete != null) AlertDialog(onDismissRequest = {
+        consumeExportUri(); consumeRestoreUri(); vm.backupComplete = null; vm.backupError = null
+    }, title = { Text("Backup complete") }, text = { Text(vm.backupComplete.orEmpty()) },
+        confirmButton = { TextButton(onClick = { consumeExportUri(); consumeRestoreUri(); vm.backupComplete = null; vm.backupError = null }) { Text("OK") } })
+}
+
+@Composable
+private fun BackupPasswordDialog(
+    title: String, message: String, busy: Boolean, error: String?, complete: String?, onDismiss: () -> Unit,
+    onSubmit: (CharArray) -> Unit, submitLabel: String
+) {
+    var password by remember(title) { mutableStateOf("") }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(title) }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(message)
+            OutlinedTextField(password, { password = it }, label = { Text("Backup password") },
+                visualTransformation = PasswordVisualTransformation(), enabled = !busy, singleLine = true)
+            if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
+            if (complete != null) Text(complete, color = MaterialTheme.colorScheme.primary)
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+    }, confirmButton = {
+        TextButton(enabled = !busy && password.length >= EncryptedBackup.MIN_PASSWORD_LENGTH && complete == null,
+            onClick = { val chars = password.toCharArray(); password = ""; onSubmit(chars) }) { Text(submitLabel) }
+    }, dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") } })
 }
 
 fun monthRange(day: Int): Pair<Long, Long> {
